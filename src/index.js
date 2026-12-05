@@ -52,7 +52,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
   // Control de acceso por rol (si un comando no lo indica, es solo para admin)
   if (!tienePermiso(interaction, command.permiso ?? 'admin')) {
-    const quien = (command.permiso ?? 'admin') === 'admin' ? 'el rol Admin' : 'el rol de miembros del scan';
+    const nivel = command.permiso ?? 'admin';
+    const quien = { admin: 'el rol Admin', miembro: 'el rol de miembros del scan', subida: 'el rol Admin o el rol de subida' }[nivel] ?? 'el rol Admin';
     return interaction.reply({ content: `⛔ Este comando solo lo puede usar ${quien}.`, flags: MessageFlags.Ephemeral });
   }
 

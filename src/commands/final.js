@@ -77,9 +77,11 @@ export async function execute(interaction) {
     if (error) throw error;
   }
 
-  // --- Aviso en el canal de proyectos ---
-  const canalProyectos = await guild.channels.fetch(process.env.CANAL_PROYECTOS_ID).catch(() => null);
-  await canalProyectos?.send({
+  // --- Aviso de serie finalizada (CANAL_FINAL_ID; si falta, el canal de proyectos) ---
+  const idCanalFinal = process.env.CANAL_FINAL_ID || process.env.CANAL_PROYECTOS_ID;
+  const canalFinal = await interaction.client.channels.fetch(idCanalFinal).catch(() => null);
+  if (!canalFinal) console.warn(`⚠️ /final: no encuentro el canal ${idCanalFinal} (CANAL_FINAL_ID)`);
+  await canalFinal?.send({
     embeds: [new EmbedBuilder()
       .setColor(0x64748b)
       .setTitle('🏁 SERIE FINALIZADA')
@@ -87,7 +89,7 @@ export async function execute(interaction) {
       .setThumbnail(borrarHistorial ? null : serie.portada_url)
       .setFooter({ text: `Finalizada por ${interaction.member?.displayName ?? interaction.user.username}` })
       .setTimestamp()],
-  }).catch(() => {});
+  }).catch((e) => console.error('❌ /final: no se pudo enviar el aviso:', e.message));
 
   // --- Discord: rol y canal (el hilo se borra con el canal). El canal va al final porque es donde estamos ---
   const rol = await guild.roles.fetch(serie.rol_id).catch(() => null);

@@ -7,8 +7,8 @@ import { serieDelCanal } from '../utils/series.js';
 import { formatearCapitulos } from '../utils/capitulos.js';
 import { webhookPara, enviarAnuncio } from '../utils/anuncios.js';
 
-// Quién puede usarlo: 'admin' o 'miembro'
-export const permiso = 'admin';
+// Quién puede usarlo: 'admin', 'miembro' o 'subida' (admin + rol de subida)
+export const permiso = 'subida';
 
 export const data = new SlashCommandBuilder()
   .setName('publicar')
@@ -61,7 +61,7 @@ export async function execute(interaction) {
     return interaction.editReply('ℹ️ No hay capítulos pendientes. Solo aparecen los que tienen TP registrado y aún no se anunciaron.');
   }
 
-  const visibles = pendientes.slice(0, 25); // límite de Discord por menú
+  const visibles = pendientes.slice(-10).reverse(); // límite de Discord por menú
   const menu = new StringSelectMenuBuilder()
     .setCustomId('caps')
     .setPlaceholder('Elige los capítulos a anunciar')
@@ -74,7 +74,7 @@ export async function execute(interaction) {
         + (elegirImagen(imagenes, [c]) ? '🖼️ Con imagen'
           : serie.portada_url ? '⚠️ Sin imagen, se usará la portada' : '⚠️ Sin imagen ni portada'))));
 
-  const extra = pendientes.length > 25 ? `\n(Se muestran los 25 primeros de ${pendientes.length} pendientes)` : '';
+  const extra = pendientes.length > 10 ? `\n(Se muestran los 10 más recientes de ${pendientes.length} pendientes)` : '';
   const respuesta = await interaction.editReply({
     content: `📋 **${serie.nombre}** · ${pendientes.length} capítulo(s) listos para anunciar en **${acceso}**.${extra}`,
     components: [new ActionRowBuilder().addComponents(menu)],
