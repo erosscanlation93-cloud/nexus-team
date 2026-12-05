@@ -1,12 +1,17 @@
-// Reenvía los anuncios de /publicar al canal de Telegram (mismo formato que usaban los bots anteriores).
+// Reenvía los anuncios de /publicar al canal de Telegram.
+// Los links van como botones debajo del mensaje: "Leer en Nexus" (link de la serie) y las redes.
 // Necesita TELEGRAM_TOKEN y TELEGRAM_CHAT_ID en el .env; si faltan, no hace nada.
 
-const PIE_REDES =
-  '\n\n━━━━━━━━━━━━━━━\n' +
-  '🌐 <b>Link de la web:</b> <a href="https://nexusscanlation.com/">nexusscanlation.com</a>\n' +
-  '💬 <b>Servidor de Discord:</b> <a href="https://discord.gg/8EP5m5XtXB">discord.gg/8EP5m5XtXB</a>\n' +
-  '📘 <b>Página de Facebook:</b> <a href="https://www.facebook.com/profile.php?id=61576378426204">Facebook</a>\n' +
-  '📢 <b>Telegram:</b> <a href="https://t.me/nexusscanlation">t.me/nexusscanlation</a>';
+const REDES = [
+  [
+    { text: '🌐 Web', url: 'https://nexusscanlation.com/' },
+    { text: '💬 Discord', url: 'https://discord.gg/8EP5m5XtXB' },
+  ],
+  [
+    { text: '📘 Facebook', url: 'https://www.facebook.com/profile.php?id=61576378426204' },
+    { text: '📢 Telegram', url: 'https://t.me/nexusscanlation' },
+  ],
+];
 
 const MAX_CAPTION = 1024;
 
@@ -14,22 +19,28 @@ const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 
 export const telegramActivo = () => Boolean(process.env.TELEGRAM_TOKEN && process.env.TELEGRAM_CHAT_ID);
 
+// Botones: primero "Leer en Nexus" con el link de la serie (si tiene), después las redes
+function botones(serie) {
+  const filas = [];
+  if (/^https?:\/\//.test(serie.link || '')) filas.push([{ text: '📖 Leer en Nexus', url: serie.link }]);
+  return { inline_keyboard: [...filas, ...REDES] };
+}
+
 function texto({ serie, textoCaps, plural, acceso }, conSinopsis) {
   const caps = `${plural ? 'Capítulos' : 'Capítulo'} ${esc(textoCaps)}`;
-  const leer = serie.link ? `\n📖 <a href="${esc(serie.link)}">Leer en Nexus</a>\n` : '';
   const sinopsis = conSinopsis && serie.sinopsis ? `\n<i>${esc(serie.sinopsis)}</i>\n` : '';
 
   if (acceso === 'premium') {
     return '⭐ <b>CAPÍTULO PREMIUM DE ' + esc(serie.nombre.toUpperCase()) + '</b>\n' +
       '📌 <b>' + caps + '</b>\n' + sinopsis + '\n' +
       '💎 <b>Contenido exclusivo y anticipado</b> para la comunidad.\n' +
-      '📖 Accede antes que nadie a este capítulo premium.' + leer;
+      '📖 Accede antes que nadie a este capítulo premium.';
   }
   return (serie.clasificacion === '+18' ? '🔥 <b>CONTENIDO +18</b>\n\n' : '') +
     '📖 <b>' + esc(serie.nombre.toUpperCase()) + '</b>\n' +
     '📌 <b>' + caps + '</b>\n' + sinopsis + '\n' +
     '🆓 <i>¡Contenido gratuito para todos!</i>\n\n' +
-    '<b>GRACIAS AL STAFF POR EL TRABAJO REALIZADO</b>' + leer;
+    '<b>GRACIAS AL STAFF POR EL TRABAJO REALIZADO</b>';
 }
 
 async function llamar(metodo, cuerpo) {
@@ -49,10 +60,11 @@ async function llamar(metodo, cuerpo) {
 export async function enviarTelegram({ serie, textoCaps, plural, acceso, imagenUrl }) {
   if (!telegramActivo()) return false;
   const chat = process.env.TELEGRAM_CHAT_ID;
+  const teclado = botones(serie);
   try {
     // Con sinopsis si entra en el pie de foto; si no, sin ella
-    let caption = texto({ serie, textoCaps, plural, acceso }, true) + PIE_REDES;
-    if (caption.length > MAX_CAPTION) caption = texto({ serie, textoCaps, plural, acceso }, false) + PIE_REDES;
+    let caption = texto({ serie, textoCaps, plural, acceso }, true);
+    if (caption.length > MAX_CAPTION) caption = texto({ serie, textoCaps, plural, acceso }, false);
 
     let imagen = null;
     if (imagenUrl) {
@@ -65,6 +77,7 @@ export async function enviarTelegram({ serie, textoCaps, plural, acceso, imagenU
       form.append('chat_id', chat);
       form.append('parse_mode', 'HTML');
       form.append('caption', caption);
+      form.append('reply_markup', JSON.stringify(teclado));
       form.append('photo', imagen, 'anuncio.jpg');
       await llamar('sendPhoto', form);
     } else {
@@ -74,7 +87,10 @@ export async function enviarTelegram({ serie, textoCaps, plural, acceso, imagenU
         form.append('photo', imagen, 'anuncio.jpg');
         await llamar('sendPhoto', form);
       }
-      await llamar('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: caption, disable_web_page_preview: true });
+      await llamar('sendMessage', {
+        chat_id: chat, parse_mode: 'HTML', text: caption,
+        disable_web_page_preview: true, reply_markup: teclado,
+      });
     }
     console.log(`📨 Telegram: ${serie.nombre} · ${textoCaps} (${acceso})`);
     return true;
