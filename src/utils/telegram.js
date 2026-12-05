@@ -56,6 +56,23 @@ async function llamar(metodo, cuerpo) {
   return json;
 }
 
+// Texto del error con su causa de red (ej. "fetch failed (ETIMEDOUT)")
+const detalle = (e) => e.message + (e.cause?.code || e.cause?.message ? ` (${e.cause.code || e.cause.message})` : '');
+
+// Reintenta solo los cortes de red (no los errores que responde Telegram), hasta 3 veces
+async function reintentar(etiqueta, fn) {
+  for (let intento = 1; ; intento++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const deRed = e.name === 'TimeoutError' || e.message === 'fetch failed';
+      if (!deRed || intento >= 3) throw e;
+      console.warn(`⚠️ Telegram (${etiqueta}): ${detalle(e)}, reintento ${intento}/2`);
+      await new Promise((r) => setTimeout(r, 2000 * intento));
+    }
+  }
+}
+
 // Devuelve true si se envió. Nunca lanza error: Telegram no debe frenar /publicar.
 export async function enviarTelegram({ serie, textoCaps, plural, acceso, imagenUrl }) {
   if (!telegramActivo()) return false;
@@ -66,10 +83,18 @@ export async function enviarTelegram({ serie, textoCaps, plural, acceso, imagenU
     let caption = texto({ serie, textoCaps, plural, acceso }, true);
     if (caption.length > MAX_CAPTION) caption = texto({ serie, textoCaps, plural, acceso }, false);
 
+    // Si la imagen no se puede descargar, el anuncio sale igual (solo texto y botones)
     let imagen = null;
     if (imagenUrl) {
-      const res = await fetch(imagenUrl, { signal: AbortSignal.timeout(30_000) });
-      if (res.ok) imagen = new Blob([await res.arrayBuffer()], { type: res.headers.get('content-type') ?? 'image/jpeg' });
+      try {
+        imagen = await reintentar('imagen', async () => {
+          const res = await fetch(imagenUrl, { signal: AbortSignal.timeout(30_000) });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return new Blob([await res.arrayBuffer()], { type: res.headers.get('content-type') ?? 'image/jpeg' });
+        });
+      } catch (e) {
+        console.warn('⚠️ Telegram: no se pudo descargar la imagen, se envía sin ella:', detalle(e));
+      }
     }
 
     if (imagen && caption.length <= MAX_CAPTION) {
@@ -79,23 +104,23 @@ export async function enviarTelegram({ serie, textoCaps, plural, acceso, imagenU
       form.append('caption', caption);
       form.append('reply_markup', JSON.stringify(teclado));
       form.append('photo', imagen, 'anuncio.jpg');
-      await llamar('sendPhoto', form);
+      await reintentar('sendPhoto', () => llamar('sendPhoto', form));
     } else {
       if (imagen) {
         const form = new FormData();
         form.append('chat_id', chat);
         form.append('photo', imagen, 'anuncio.jpg');
-        await llamar('sendPhoto', form);
+        await reintentar('sendPhoto', () => llamar('sendPhoto', form));
       }
-      await llamar('sendMessage', {
+      await reintentar('sendMessage', () => llamar('sendMessage', {
         chat_id: chat, parse_mode: 'HTML', text: caption,
         disable_web_page_preview: true, reply_markup: teclado,
-      });
+      }));
     }
     console.log(`📨 Telegram: ${serie.nombre} · ${textoCaps} (${acceso})`);
     return true;
   } catch (err) {
-    console.error('❌ Telegram:', err.message);
+    console.error('❌ Telegram:', detalle(err));
     return false;
   }
 }
