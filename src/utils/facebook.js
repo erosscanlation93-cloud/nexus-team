@@ -1,5 +1,5 @@
 // Réplica de los anuncios de /publicar en la página de Facebook.
-// Solo texto: nombre de la serie, capítulo y "Léelo en la web de Nexus". Sin imágenes ni links.
+// Solo texto (serie, capítulo, agradecimiento y "Léelo desde la web"). Sin imágenes ni links.
 // Necesita FACEBOOK_PAGE_ID y FACEBOOK_PAGE_TOKEN en el .env; si faltan, no hace nada.
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
@@ -19,9 +19,13 @@ async function graph(ruta, { method = 'GET', params = {} } = {}) {
 }
 
 function texto({ serie, textoCaps, plural, acceso }) {
-  return `${serie.nombre}\n` +
-    `${plural ? 'Capítulos' : 'Capítulo'} ${textoCaps}${acceso === 'premium' ? ' (premium)' : ''}\n\n` +
-    'Léelo en la web de Nexus.';
+  return [
+    `Serie: ${serie.nombre}`,
+    `${plural ? 'Capítulos' : 'Capítulo'}: ${textoCaps}`,
+    acceso === 'premium' ? 'Contenido premium, exclusivo y anticipado' : 'Contenido gratuito para todos',
+    'Gracias al staff por su chamba',
+    'Léelo desde la web de Nexus Scanlation.',
+  ].join('\n');
 }
 
 // Devuelve true si se publicó. Nunca lanza error: Facebook no debe frenar /publicar.
