@@ -7,6 +7,7 @@ import { serieDelCanal } from '../utils/series.js';
 import { formatearCapitulos } from '../utils/capitulos.js';
 import { webhookPara, enviarAnuncio } from '../utils/anuncios.js';
 import { enviarTelegram, telegramActivo } from '../utils/telegram.js';
+import { enviarFacebook, facebookActivo } from '../utils/facebook.js';
 
 // Quién puede usarlo: 'admin', 'miembro' o 'subida' (admin + rol de subida)
 export const permiso = 'subida';
@@ -116,6 +117,9 @@ export async function execute(interaction) {
     imagenUrl: imagen?.imagen_url ?? serie.portada_url,
   });
 
+  // --- Réplica en Facebook: solo logo, nombre, capítulo y link de Telegram (sin imagen del capítulo) ---
+  const enFacebook = await enviarFacebook({ serie, textoCaps, acceso, plural: caps.length > 1 });
+
   // --- Registrar como publicados ---
   const { error: errPub } = await db.from('publicaciones').upsert(
     caps.map((capitulo) => ({ serie_id: serie.id, capitulo, acceso, publicado_por: interaction.user.id })),
@@ -142,7 +146,7 @@ export async function execute(interaction) {
   }
 
   await interaction.editReply({
-    content: `✅ Anunciado: **${serie.nombre}** · ${textoCaps}${limpiadas ? `\n🧹 Se borraron ${limpiadas} imagen(es) del hilo que ya no se usarán.` : ''}${imagen ? '' : serie.portada_url ? '\n⚠️ Se usó la portada porque no había imagen en el hilo.' : '\n⚠️ Salió sin imagen: no había en el hilo y la serie no tiene portada.'}${telegramActivo() ? (enTelegram ? '\n📨 También se envió a Telegram.' : '\n⚠️ No se pudo enviar a Telegram (revisa el registro del bot).') : ''}`,
+    content: `✅ Anunciado: **${serie.nombre}** · ${textoCaps}${limpiadas ? `\n🧹 Se borraron ${limpiadas} imagen(es) del hilo que ya no se usarán.` : ''}${imagen ? '' : serie.portada_url ? '\n⚠️ Se usó la portada porque no había imagen en el hilo.' : '\n⚠️ Salió sin imagen: no había en el hilo y la serie no tiene portada.'}${telegramActivo() ? (enTelegram ? '\n📨 También se envió a Telegram.' : '\n⚠️ No se pudo enviar a Telegram (revisa el registro del bot).') : ''}${facebookActivo() ? (enFacebook ? '\n📘 También se publicó en Facebook.' : '\n⚠️ No se pudo publicar en Facebook (revisa el registro del bot).') : ''}`,
     components: [],
   });
 }
