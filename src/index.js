@@ -67,4 +67,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 });
 
-client.login(process.env.DISCORD_TOKEN);
+// Red de seguridad: un error suelto se registra, pero no tumba el bot
+client.on(Events.Error, (e) => console.error('Error del cliente:', e));
+process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
+
+// Si no puede iniciar sesión, sale para que pm2 lo reinicie
+client.login(process.env.DISCORD_TOKEN).catch((e) => { console.error('No se pudo iniciar sesión:', e); process.exit(1); });
