@@ -9,6 +9,7 @@ const CANAL = process.env.CANAL_NUEVO_PROYECTO_ID || '1585735801944277013';
 const MAX_IMAGENES = 4;
 const MAX_TEXTO = 3700; // Discord admite 4000 por mensaje, contando la línea de la vista previa
 const MAX_BYTES = 10 * 1024 * 1024; // límite de subida de Discord sin boosts
+const MAX_LADO = 4000; // las imágenes más pesadas se reducen hasta este tamaño (px)
 
 const PERMISOS = {
   ViewChannel: 'Ver canal',
@@ -18,6 +19,9 @@ const PERMISOS = {
 };
 
 export const permiso = 'admin';
+
+// También se registra en el servidor principal, donde solo se usa en el canal bot-setup
+export const principal = { servidor: '910618280316784662', canal: '910618282493640726' };
 
 export const data = new SlashCommandBuilder()
   .setName('anunciar_proyecto')
@@ -39,11 +43,37 @@ function texto({ nombre, link, estreno, sinopsis, rolLector }) {
   ].filter(Boolean).join('\n\n');
 }
 
+// Tipo de imagen según su contenido: Discord no siempre lo indica (pasa al subir desde el celular)
+function extension(b) {
+  if (b.subarray(0, 3).toString('hex') === 'ffd8ff') return 'jpg';
+  if (b.subarray(0, 4).toString('hex') === '89504e47') return 'png';
+  if (b.subarray(0, 4).toString('latin1') === 'GIF8') return 'gif';
+  if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+  return null;
+}
+
+// Link de la imagen. Si pesa más de 10 MB, pide a Discord una copia reducida (no gasta RAM del VPS)
+function enlace(a) {
+  if (a.size <= MAX_BYTES) return a.url;
+  const u = new URL(a.proxyURL);
+  u.searchParams.set('format', 'webp');
+  if (a.width && a.height) {
+    const escala = Math.min(1, MAX_LADO / Math.max(a.width, a.height));
+    u.searchParams.set('width', String(Math.round(a.width * escala)));
+    u.searchParams.set('height', String(Math.round(a.height * escala)));
+  }
+  return u.href;
+}
+
 const soloTexto = (t) => ({
   flags: MessageFlags.IsComponentsV2, components: [new TextDisplayBuilder().setContent(t)], files: [], attachments: [],
 });
 
 export async function execute(interaction) {
+  if (interaction.guildId === principal.servidor && interaction.channelId !== principal.canal) {
+    return interaction.reply({ content: `❌ Usa este comando en <#${principal.canal}>.`, flags: MessageFlags.Ephemeral });
+  }
+
   // --- El canal se revisa antes de abrir el formulario, para no hacer escribir en vano ---
   const canal = await interaction.client.channels.fetch(CANAL).catch(() => null);
   if (!canal?.isSendable()) {
@@ -68,7 +98,7 @@ export async function execute(interaction) {
     campo('link', 'Link de la serie (opcional)', { max: 500, ejemplo: 'https://nexusscanlation.com/...' }),
     campo('estreno', 'Fecha de estreno (opcional)', { max: 100, ejemplo: 'Martes 22 de diciembre' }),
     campo('sinopsis', 'Sinopsis (opcional)', { estilo: TextInputStyle.Paragraph, max: 2500 }),
-    new LabelBuilder().setLabel('Imágenes (opcional)').setDescription(`Hasta ${MAX_IMAGENES}, de 10 MB como máximo cada una`)
+    new LabelBuilder().setLabel('Imágenes (opcional)').setDescription(`Hasta ${MAX_IMAGENES}. Las de más de 10 MB se reducen solas`)
       .setFileUploadComponent(new FileUploadBuilder().setCustomId('imagenes')
         .setRequired(false).setMinValues(0).setMaxValues(MAX_IMAGENES)),
   ));
@@ -96,16 +126,23 @@ export async function execute(interaction) {
   }
 
   const imagenes = [...(form.fields.getUploadedFiles('imagenes')?.values() ?? [])];
-  const mala = imagenes.find((a) => !a.contentType?.startsWith('image/') || a.size > MAX_BYTES);
-  if (mala) return form.editReply(`❌ **${mala.name}** no es una imagen o pesa más de 10 MB. No se publicó nada.`);
+  // Un GIF reducido perdería la animación
+  const gif = imagenes.find((a) => a.size > MAX_BYTES && /\.gif$/i.test(a.name));
+  if (gif) return form.editReply(`❌ **${gif.name}** pesa más de 10 MB y los GIF no se pueden reducir. No se publicó nada.`);
 
   // Se adjuntan al mensaje (Discord guarda su copia); no pasan por Supabase
   const files = [];
   for (const [i, a] of imagenes.entries()) {
-    const res = await fetch(a.url, { signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    const res = await fetch(enlace(a), { signal: AbortSignal.timeout(30_000) }).catch(() => null);
     if (!res?.ok) return form.editReply(`❌ No pude descargar **${a.name}**. No se publicó nada, vuelve a intentarlo.`);
-    const ext = a.contentType.split('/')[1].split(/[;+]/)[0].replace('jpeg', 'jpg');
-    files.push({ attachment: Buffer.from(await res.arrayBuffer()), name: `proyecto-${i + 1}.${ext}` });
+    const datos = Buffer.from(await res.arrayBuffer());
+    const ext = extension(datos);
+    if (!ext) {
+      console.warn(`⚠️ /anunciar_proyecto: formato no reconocido (${a.name}, tipo ${a.contentType}, ${a.size} bytes)`);
+      return form.editReply(`❌ **${a.name}** no es JPG, PNG, WEBP ni GIF. No se publicó nada.`);
+    }
+    if (datos.length > MAX_BYTES) return form.editReply(`❌ No pude reducir **${a.name}** a menos de 10 MB. No se publicó nada.`);
+    files.push({ attachment: datos, name: `proyecto-${i + 1}.${ext}` });
   }
 
   const anuncio = [
